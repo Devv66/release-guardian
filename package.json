@@ -1,0 +1,15 @@
+{
+  "description": "Personal agent that watches a GitHub watchlist and checks release readiness with a deterministic score, deduction receipts, history and a morning brief. Built for Fly.io Hack-mas on a Sprite.",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "name": "release-guardian",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "brief": "node cli.js brief",
+    "test": "node --test"
+  },
+  "version": "2.0.0"
+}

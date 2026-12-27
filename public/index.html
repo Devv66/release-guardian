@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release Guardian — ship readiness ledger</title>
+<style>
+  :root{
+    --ink:#171a21; --ink-soft:#3c4250; --paper:#f5f1e8; --paper-2:#efe8da;
+    --card:#fffdf7; --line:#ddd3bf; --amber:#b97a12; --amber-soft:#f3e3c2;
+    --green:#1e7a46; --green-soft:#dcefe2; --red:#b3372c; --red-soft:#f6dedb;
+    --rail:#14171e; --rail-text:#e9e4d8; --rail-dim:#9aa1b1;
+    --ease:cubic-bezier(.22,1,.36,1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--paper);color:var(--ink);
+    font:16px/1.55 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .mono{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace}
+  a{color:var(--amber);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  .shell{display:grid;grid-template-columns:300px 1fr;min-height:100vh}
+
+  /* Left rail: the verdict board */
+  .rail{background:var(--rail);color:var(--rail-text);padding:34px 28px;
+    display:flex;flex-direction:column;gap:26px;position:sticky;top:0;height:100vh}
+  .brand{font-family:Georgia,"Times New Roman",serif;font-size:26px;line-height:1.15;letter-spacing:.2px}
+  .brand small{display:block;font-family:inherit;font-size:12px;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--rail-dim);margin-top:8px}
+  .ring-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding:10px 0 2px}
+  .ring{position:relative;width:196px;height:196px}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .track{stroke:#2a2f3a}
+  .ring .value{stroke:var(--amber);stroke-linecap:round;
+    transition:stroke-dashoffset 1.1s var(--ease),stroke .4s var(--ease)}
+  .ring-center{position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center}
+  .score-num{font-family:Georgia,serif;font-size:58px;line-height:1}
+  .score-of{font-size:12px;letter-spacing:.2em;color:var(--rail-dim);text-transform:uppercase;margin-top:4px}
+  .verdict{font-size:15px;font-weight:700;letter-spacing:.24em;text-transform:uppercase;
+    padding:9px 18px;border:1.5px solid currentColor;border-radius:999px}
+  .verdict.ship{color:#5fce8f}.verdict.caution{color:#e8b34b}.verdict.block{color:#f0857a}
+  .delta{font-size:13px;color:var(--rail-dim)}
+  .rail-meta{font-size:13px;color:var(--rail-dim);border-top:1px solid #2a2f3a;padding-top:18px}
+  .rail-meta div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+  .rail-meta b{color:var(--rail-text);font-weight:600;text-align:right;word-break:break-all}
+  .source-tag{display:inline-block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+    border:1px solid #3a4050;border-radius:999px;padding:4px 10px;color:var(--rail-text)}
+
+  /* Main column */
+  main{padding:38px 44px 64px;max-width:1080px;width:100%}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px}
+  .controls input[type=text]{flex:1 1 260px;padding:12px 14px;font-size:15px;color:var(--ink);
+    background:var(--card);border:1px solid var(--line);border-radius:10px;outline:none}
+  .controls input[type=text]:focus{border-color:var(--amber)}
+  .seg{display:flex;background:var(--paper-2);border:1px solid var(--line);border-radius:999px;padding:3px}
+  .seg button{border:0;background:transparent;padding:8px 16px;border-radius:999px;
+    font-size:13.5px;font-weight:600;color:var(--ink-soft);cursor:pointer;
+    transition:background .3s var(--ease),color .3s var(--ease)}
+  .seg button.active{background:var(--ink);color:var(--paper)}
+  .run{background:var(--amber);color:#fff;border:0;border-radius:999px;padding:12px 24px;
+    font-size:14.5px;font-weight:700;cursor:pointer;transition:transform .25s var(--ease),opacity .25s}
+  .run:hover{transform:translateY(-1px)} .run:disabled{opacity:.55;cursor:wait;transform:none}
+  .hint{font-size:13px;color:var(--ink-soft);margin:6px 0 26px}
+  .error{display:none;background:var(--red-soft);border:1px solid #e3b3ae;color:#7c241c;
+    border-radius:12px;padding:14px 18px;margin-bottom:22px;font-size:14.5px}
+
+  h2{font-family:Georgia,serif;font-weight:600;font-size:21px;margin:34px 0 14px}
+  h2 .count{font-family:inherit;font-size:13px;color:var(--ink-soft);letter-spacing:.1em}
+
+  .signals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .signal{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+    opacity:0;transform:translateY(10px);transition:opacity .6s var(--ease),transform .6s var(--ease)}
+  .signal.in{opacity:1;transform:none}
+  .signal .k{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-soft)}
+  .signal .v{font-family:Georgia,serif;font-size:27px;margin-top:5px;line-height:1.1}
+  .signal .s{font-size:12.5px;color:var(--ink-soft);margin-top:3px}
+  .signal.good .v{color:var(--green)} .signal.warn .v{color:var(--amber)} .signal.bad .v{color:var(--red)}
+
+  .ledger{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .receipt{display:grid;grid-template-columns:64px 1fr auto;gap:16px;align-items:start;
+    padding:16px 20px;border-top:1px dashed var(--line);
+    opacity:0;transform:translateX(-8px);transition:opacity .55s var(--ease),transform .55s var(--ease)}
+  .receipt:first-child{border-top:0}
+  .receipt.in{opacity:1;transform:none}
+  .receipt .pts{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:17px;font-weight:700;text-align:right}
+  .receipt.critical .pts{color:var(--red)} .receipt.warning .pts{color:var(--amber)} .receipt.info .pts{color:var(--ink-soft)}
+  .receipt .label{font-weight:650}
+  .receipt .detail{font-size:14px;color:var(--ink-soft);margin-top:2px}
+  .receipt .sev{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;
+    padding:3px 9px;border-radius:999px;white-space:nowrap;margin-top:2px}
+  .sev.critical{background:var(--red-soft);color:var(--red)}
+  .sev.warning{background:var(--amber-soft);color:var(--amber)}
+  .sev.info{background:var(--paper-2);color:var(--ink-soft)}
+  .empty{padding:22px;color:var(--ink-soft);font-size:14.5px}
+
+  .strengths{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{background:var(--green-soft);color:#14532f;border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600}
+
+  .history-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+  .brief-card{background:var(--rail);color:var(--rail-text);border-radius:16px;padding:22px 24px}
+  .brief-card pre{margin:0;white-space:pre-wrap;font:13.5px/1.65 ui-monospace,Menlo,Consolas,monospace}
+  .brief-actions{margin-top:16px;display:flex;gap:10px}
+  .brief-actions button{background:transparent;color:var(--rail-text);border:1px solid #3a4050;
+    border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer}
+  .brief-actions button:hover{border-color:var(--amber);color:#e8b34b}
+  .watchlist{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .watch-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;
+    padding:16px 20px;border-bottom:1px solid var(--line)}
+  .watch-head .sum{font-size:13.5px;color:var(--ink-soft)}
+  .watch-head button{background:transparent;border:1px solid var(--line);border-radius:999px;
+    padding:8px 16px;font-size:13px;font-weight:650;cursor:pointer;color:var(--ink)}
+  .watch-head button:hover{border-color:var(--amber);color:var(--amber)}
+  .watch-row{display:grid;grid-template-columns:74px minmax(0,1fr) auto;gap:16px;align-items:center;
+    width:100%;text-align:left;background:transparent;border:0;border-top:1px dashed var(--line);
+    padding:15px 20px;cursor:pointer;font:inherit;color:inherit;
+    opacity:0;transform:translateY(8px);transition:opacity .55s var(--ease),transform .55s var(--ease),background .25s}
+  .watch-row:first-of-type{border-top:0}
+  .watch-row:hover{background:var(--paper)}
+  .watch-row.in{opacity:1;transform:none}
+  .watch-score{font-family:Georgia,serif;font-size:30px;line-height:1;text-align:right}
+  .watch-score small{display:block;font-family:inherit;font-size:10.5px;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--ink-soft);margin-top:4px}
+  .watch-name{font-weight:700;word-break:break-all}
+  .watch-sub{font-size:13px;color:var(--ink-soft);margin-top:2px;word-break:break-word}
+  .pill{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    padding:5px 12px;border-radius:999px;white-space:nowrap}
+  .pill.ship{background:var(--green-soft);color:var(--green)}
+  .pill.caution{background:var(--amber-soft);color:var(--amber)}
+  .pill.block{background:var(--red-soft);color:var(--red)}
+  .pill.unknown{background:var(--paper-2);color:var(--ink-soft)}
+  .bar{height:5px;background:var(--paper-2);border-radius:999px;margin-top:9px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:999px;transition:width 1s var(--ease)}
+  footer{margin-top:44px;font-size:13px;color:var(--ink-soft);border-top:1px solid var(--line);padding-top:18px}
+
+  @media (max-width:860px){
+    .shell{grid-template-columns:1fr}
+    .rail{position:static;height:auto}
+    main{padding:26px 20px 48px}
+    .receipt{grid-template-columns:52px 1fr}
+    .receipt .sev{display:none}
+    .watch-row{grid-template-columns:58px minmax(0,1fr);padding:14px 16px}
+    .watch-row .pill{grid-column:2;justify-self:start}
+    .watch-score{font-size:24px}
+    main{overflow-x:hidden}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important;animation:none !important}
+    .signal,.receipt,.watch-row{opacity:1;transform:none}
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">Release Guardian<small>Ship readiness ledger</small></div>
+    <div class="ring-wrap">
+      <div class="ring">
+        <svg width="196" height="196" viewBox="0 0 196 196">
+          <circle class="track" cx="98" cy="98" r="86" fill="none" stroke-width="10"></circle>
+          <circle class="value" id="ringValue" cx="98" cy="98" r="86" fill="none" stroke-width="10"
+            stroke-dasharray="540.4" stroke-dashoffset="540.4"></circle>
+        </svg>
+        <div class="ring-center">
+          <div class="score-num" id="scoreNum">–</div>
+          <div class="score-of">of 100</div>
+        </div>
+      </div>
+      <div class="verdict caution" id="verdict">Checking</div>
+      <div class="delta" id="delta"></div>
+    </div>
+    <div>
+      <span class="source-tag" id="sourceTag">Sample data</span>
+    </div>
+    <div class="rail-meta">
+      <div><span>Repository</span><b id="metaRepo">—</b></div>
+      <div><span>Checked</span><b id="metaAt">—</b></div>
+      <div><span>Rules</span><b id="metaRules">—</b></div>
+      <div><span>Hard block</span><b id="metaBlock">none</b></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="controls">
+      <input type="text" id="repoInput" placeholder="owner/repository — leave empty for sample" autocomplete="off" spellcheck="false">
+      <div class="seg" id="modeSeg">
+        <button data-mode="sample" class="active">Sample</button>
+        <button data-mode="public">Live GitHub</button>
+        <button data-mode="connector">Connector</button>
+      </div>
+      <button class="run" id="runBtn">Run check</button>
+    </div>
+    <p class="hint" id="modeHint">Sample mode uses fictional offline data, clearly labeled. Live GitHub reads a public repository with no token. Connector mode uses the Sprites GitHub connector gateway when this agent runs on a Sprite.</p>
+    <div class="error" id="errorBox"></div>
+
+    <h2>Watchlist <span class="count" id="watchCount">— riskiest first</span></h2>
+    <div class="watchlist">
+      <div class="watch-head">
+        <span class="sum" id="watchSummary">Morning check across every watched repository.</span>
+        <button id="watchRefresh" type="button">Run watchlist</button>
+      </div>
+      <div id="watchRows"><div class="empty">Loading watchlist…</div></div>
+    </div>
+
+    <h2>Signals</h2>
+    <div class="signals" id="signals"></div>
+
+    <h2>Deduction receipts <span class="count" id="receiptCount"></span></h2>
+    <div class="ledger" id="ledger"></div>
+
+    <h2>What looks healthy</h2>
+    <div class="strengths" id="strengths"></div>
+
+    <h2>Score history</h2>
+    <div class="history-card" id="historyCard"></div>
+
+    <h2>Daily brief</h2>
+    <div class="brief-card">
+      <pre id="briefText">—</pre>
+      <div class="brief-actions">
+        <button id="copyBrief">Copy brief</button>
+        <button id="downloadBrief">Download .md</button>
+      </div>
+    </div>
+
+    <footer>Deterministic scoring: the same signals always produce the same score, and every deducted point carries a receipt with evidence. Built for Fly.io Hack-mas, running as a personal agent on a Sprite with the GitHub connector.</footer>
+  </main>
+</div>
+
+<script>
+(function(){
+  var mode = 'sample';
+  var briefMarkdown = '';
+  var $ = function(id){ return document.getElementById(id); };
+
+  document.querySelectorAll('#modeSeg button').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('#modeSeg button').forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      mode = btn.dataset.mode;
+    });
+  });
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function safeUrl(u){
+    return /^https:\/\//.test(String(u || '')) ? u : null;
+  }
+
+  function countUp(el, target){
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      el.textContent = target;
+      return;
+    }
+    var start = null;
+    function step(ts){
+      if(!start) start = ts;
+      var p = Math.min(1, (ts - start) / 900);
+      el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+      if(p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  function signalCard(k, v, s, tone){
+    return '<div class="signal ' + tone + '"><div class="k">' + esc(k) + '</div>' +
+      '<div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>';
+  }
+
+  function render(data){
+    var r = data.report, meta = data.meta, sig = r.signals;
+
+    countUp($('scoreNum'), r.score);
+    var ring = $('ringValue');
+    ring.style.strokeDashoffset = (540.4 * (1 - r.score / 100)).toFixed(1);
+    ring.style.stroke = r.verdict === 'SHIP' ? '#5fce8f' : (r.verdict === 'CAUTION' ? '#e8b34b' : '#f0857a');
+
+    var verdict = $('verdict');
+    verdict.textContent = r.verdict;
+    verdict.className = 'verdict ' + (r.verdict === 'SHIP' ? 'ship' : (r.verdict === 'CAUTION' ? 'caution' : 'block'));
+    $('delta').textContent = (meta.delta === null || meta.delta === undefined)
+      ? 'First recorded check for this repository'
+      : (meta.delta >= 0 ? '+' : '') + meta.delta + ' since last recorded check';
+    $('sourceTag').textContent = meta.sourceLabel;
+    $('metaRepo').textContent = r.repo.fullName;
+    $('metaAt').textContent = meta.at.replace('T', ' ').slice(0, 16) + ' UTC';
+    $('metaRules').textContent = 'v' + r.rulesVersion;
+    $('metaBlock').textContent = r.hardBlock || 'none';
+
+    var ciTone = sig.ci.status === 'success' ? 'good' : (sig.ci.status === 'failure' ? 'bad' : 'warn');
+    var cards = [
+      signalCard('CI status', sig.ci.status, sig.ci.latestRunName || 'no workflow name', ciTone),
+      signalCard('Open issues', sig.issues.open === null ? 'unknown' : sig.issues.open, sig.issues.bugLabeled + ' bug-labeled, ' + sig.issues.stale30 + ' stale', sig.issues.open > 20 ? 'warn' : 'good'),
+      signalCard('Open PRs', sig.pulls.open === null ? 'unknown' : sig.pulls.open, sig.pulls.stale14 + ' stale over 14 days', sig.pulls.open > 10 ? 'warn' : 'good'),
+      signalCard('Commits 30d', sig.commits.last30d, 'last ' + String(sig.commits.latestAt || '').slice(0, 10), sig.commits.last30d > 0 ? 'good' : 'bad'),
+      signalCard('README', r.repo.readme && r.repo.readme.present ? 'present' : 'missing',
+        r.repo.readme && r.repo.readme.size ? Math.round(r.repo.readme.size / 100) / 10 + ' KB' : '',
+        r.repo.readme && r.repo.readme.present ? 'good' : 'bad'),
+      signalCard('License', r.repo.license ? r.repo.license.spdx : 'none', r.repo.archived ? 'repository archived' : 'branch ' + r.repo.defaultBranch,
+        r.repo.license ? 'good' : 'warn'),
+      signalCard('Tests', r.repo.hasTests === true ? 'found' : (r.repo.hasTests === false ? 'missing' : 'unknown'),
+        'scanned from repository tree', r.repo.hasTests === true ? 'good' : 'warn'),
+      signalCard('Latest release', sig.releases.latestTag || 'none',
+        sig.releases.latestAt ? String(sig.releases.latestAt).slice(0, 10) : 'never tagged',
+        sig.releases.latestTag ? 'good' : 'warn')
+    ];
+    $('signals').innerHTML = cards.join('');
+
+    $('receiptCount').textContent = r.deductions.length
+      ? '— ' + r.deductions.length + ' receipts, ' + r.deductions.reduce(function(a,d){return a+d.points;},0) + ' points'
+      : '— none';
+    $('ledger').innerHTML = r.deductions.length ? r.deductions.map(function(d){
+      return '<div class="receipt ' + d.severity + '">' +
+        '<div class="pts">' + d.points + '</div>' +
+        '<div><div class="label">' + esc(d.label) + '</div>' +
+        '<div class="detail">' + esc(d.detail) +
+        (safeUrl(d.evidenceUrl) ? ' <a href="' + esc(safeUrl(d.evidenceUrl)) + '" target="_blank" rel="noopener">Evidence</a>' : '') +
+        '</div></div>' +
+        '<span class="sev ' + d.severity + '">' + esc(d.severity) + '</span></div>';
+    }).join('') : '<div class="empty">No deductions. Every checked signal passed.</div>';
+
+    $('strengths').innerHTML = r.strengths.length
+      ? r.strengths.map(function(s){ return '<span class="chip">' + esc(s.label) + '</span>'; }).join('')
+      : '<span class="chip" style="background:var(--paper-2);color:var(--ink-soft)">Nothing healthy to report yet</span>';
+
+    renderHistory(data.history || [], r.score);
+    briefMarkdown = data.brief || '';
+    $('briefText').textContent = briefMarkdown;
+
+    requestAnimationFrame(function(){
+      document.querySelectorAll('.signal,.receipt').forEach(function(el, i){
+        setTimeout(function(){ el.classList.add('in'); }, Math.min(i * 45, 500));
+      });
+    });
+  }
+
+  function renderHistory(history, currentScore){
+    var points = history.map(function(h){ return h.score; });
+    if(!points.length || points[points.length - 1] !== currentScore) points.push(currentScore);
+    if(points.length < 2){
+      $('historyCard').innerHTML = '<div class="empty" style="padding:4px 0">Only one check recorded so far. Run a check with recording on to build the trend line.</div>';
+      return;
+    }
+    var w = 920, h = 120, pad = 14;
+    var stepX = (w - pad * 2) / (points.length - 1);
+    var coords = points.map(function(p, i){
+      return [pad + i * stepX, h - pad - (p / 100) * (h - pad * 2)];
+    });
+    var path = coords.map(function(c, i){ return (i ? 'L' : 'M') + c[0].toFixed(1) + ' ' + c[1].toFixed(1); }).join(' ');
+    var dots = coords.map(function(c){
+      return '<circle cx="' + c[0].toFixed(1) + '" cy="' + c[1].toFixed(1) + '" r="3.5" fill="#b97a12"></circle>';
+    }).join('');
+    $('historyCard').innerHTML =
+      '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="120" role="img" aria-label="Score history">' +
+      '<line x1="' + pad + '" y1="' + (h - pad - 0.85 * (h - pad * 2)) + '" x2="' + (w - pad) + '" y2="' + (h - pad - 0.85 * (h - pad * 2)) + '" stroke="#1e7a46" stroke-dasharray="4 5" opacity="0.55"></line>' +
+      '<line x1="' + pad + '" y1="' + (h - pad - 0.65 * (h - pad * 2)) + '" x2="' + (w - pad) + '" y2="' + (h - pad - 0.65 * (h - pad * 2)) + '" stroke="#b3372c" stroke-dasharray="4 5" opacity="0.45"></line>' +
+      '<path d="' + path + '" fill="none" stroke="#171a21" stroke-width="2.2" stroke-linejoin="round"></path>' + dots + '</svg>' +
+      '<div style="font-size:12.5px;color:var(--ink-soft)">Dashed lines: SHIP at 85, DO NOT SHIP below 65. ' +
+      points.length + ' checks shown.</div>';
+  }
+
+  function run(record){
+    var btn = $('runBtn');
+    btn.disabled = true; btn.textContent = 'Checking…';
+    $('errorBox').style.display = 'none';
+    var repo = $('repoInput').value.trim();
+    var params = new URLSearchParams({ mode: mode });
+    if(repo) params.set('repo', repo);
+    if(record) params.set('record', '1');
+    if(mode !== 'sample' && !repo){
+      showError('Type a repository as owner/name first, or stay in Sample mode.');
+      btn.disabled = false; btn.textContent = 'Run check';
+      return;
+    }
+    fetch('/api/report?' + params.toString())
+      .then(function(res){ return res.json().then(function(body){ return { ok: res.ok, body: body }; }); })
+      .then(function(out){
+        if(!out.ok) throw new Error(out.body.error || 'Request failed');
+        render(out.body);
+      })
+      .catch(function(err){ showError(err.message); })
+      .finally(function(){ btn.disabled = false; btn.textContent = 'Run check'; });
+  }
+
+  function showError(message){
+    var box = $('errorBox');
+    box.textContent = message;
+    box.style.display = 'block';
+  }
+
+  $('runBtn').addEventListener('click', function(){ run(true); });
+  $('repoInput').addEventListener('keydown', function(e){ if(e.key === 'Enter') run(true); });
+  $('copyBrief').addEventListener('click', function(){
+    if(navigator.clipboard) navigator.clipboard.writeText(briefMarkdown);
+    $('copyBrief').textContent = 'Copied';
+    setTimeout(function(){ $('copyBrief').textContent = 'Copy brief'; }, 1600);
+  });
+  $('downloadBrief').addEventListener('click', function(){
+    var blob = new Blob([briefMarkdown], { type: 'text/markdown' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'release-brief.md';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+
+  function verdictClass(v){
+    return v === 'SHIP' ? 'ship' : (v === 'CAUTION' ? 'caution' : (v === 'DO NOT SHIP' ? 'block' : 'unknown'));
+  }
+
+  function renderWatchlist(data){
+    var s = data.summary;
+    $('watchCount').textContent = '— ' + s.total + ' repositories, riskiest first';
+    $('watchSummary').textContent = s.ship + ' SHIP · ' + s.caution + ' CAUTION · ' +
+      s.doNotShip + ' DO NOT SHIP · ' + s.unknown + ' unchecked — ' + data.meta.sourceLabel;
+    $('watchRows').innerHTML = data.entries.map(function(e, i){
+      var delta = typeof e.delta === 'number'
+        ? ((e.delta >= 0 ? '+' : '') + e.delta + ' since last check') : 'first check';
+      var sub = e.error
+        ? 'Could not be checked: ' + e.error
+        : delta + (e.topDeduction ? ' · biggest receipt ' + e.topDeduction.points + ' ' + e.topDeduction.label : ' · no deductions');
+      var color = e.verdict === 'SHIP' ? 'var(--green)' : (e.verdict === 'CAUTION' ? 'var(--amber)' : 'var(--red)');
+      return '<button type="button" class="watch-row" data-index="' + i + '">' +
+        '<span class="watch-score">' + (e.score === null ? '—' : e.score) + '<small>of 100</small></span>' +
+        '<span><span class="watch-name">' + esc(e.repo) + '</span>' +
+        '<span class="watch-sub" style="display:block">' + esc(sub) + '</span>' +
+        '<span class="bar" style="display:block"><i style="width:' + (e.score || 0) + '%;background:' + color + '"></i></span></span>' +
+        '<span class="pill ' + verdictClass(e.verdict) + '">' + esc(e.verdict) + '</span></button>';
+    }).join('');
+    document.querySelectorAll('.watch-row').forEach(function(row, i){
+      setTimeout(function(){ row.classList.add('in'); }, Math.min(i * 60, 500));
+      row.addEventListener('click', function(){
+        var entry = data.entries[Number(row.dataset.index)];
+        if(entry.error){ showError(entry.repo + ': ' + entry.error); return; }
+        $('repoInput').value = data.meta.mode === 'sample' ? '' : entry.repo;
+        render({ report: entry.report, meta: entry.meta, brief: entry.brief, history: entry.history });
+        window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      });
+    });
+  }
+
+  function loadWatchlist(record){
+    var btn = $('watchRefresh');
+    btn.disabled = true; btn.textContent = 'Checking…';
+    fetch('/api/watchlist?mode=' + encodeURIComponent(mode) + (record ? '&record=1' : ''))
+      .then(function(res){ return res.json().then(function(body){ return { ok: res.ok, body: body }; }); })
+      .then(function(out){
+        if(!out.ok) throw new Error(out.body.error || 'Watchlist failed');
+        renderWatchlist(out.body);
+      })
+      .catch(function(err){
+        $('watchRows').innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+      })
+      .finally(function(){ btn.disabled = false; btn.textContent = 'Run watchlist'; });
+  }
+
+  $('watchRefresh').addEventListener('click', function(){ loadWatchlist(true); });
+
+  run(false);
+  loadWatchlist(false);
+})();
+</script>
+</body>
+</html>

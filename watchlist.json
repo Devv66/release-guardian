@@ -1,0 +1,17 @@
+{
+  "mode": "sample",
+  "repos": [
+    {
+      "repo": "sample/healthy-service",
+      "variant": "healthy"
+    },
+    {
+      "repo": "sample/caution-service",
+      "variant": "caution"
+    },
+    {
+      "repo": "sample/risky-service",
+      "variant": "risky"
+    }
+  ]
+}
